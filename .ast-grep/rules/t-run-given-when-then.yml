@@ -1,0 +1,23 @@
+id: t-run-given-when-then
+language: go
+severity: error
+message: Start a literal subtest name with "Given", "When" or "Then".
+note: A name built from table data (tc.name) is not checked; a literal or fmt.Sprintf name is.
+files:
+  - "**/*_test.go"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: ^t\.Run$
+  all:
+    - has:
+        field: arguments
+        has:
+          nthChild: 1
+          any:
+            - kind: interpreted_string_literal
+            - kind: raw_string_literal
+            - regex: ^fmt\.Sprintf\(
+          not:
+            regex: ^(fmt\.Sprintf\()?["`](?i:given|when|then) 

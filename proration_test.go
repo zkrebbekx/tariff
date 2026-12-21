@@ -87,7 +87,6 @@ func TestFractionBoundaries(t *testing.T) {
 
 	t.Run("Given a billing period", func(t *testing.T) {
 		for _, b := range []Basis{ProrateBySecond, ProrateByDay} {
-			b := b
 			t.Run("With basis "+b.String(), func(t *testing.T) {
 				t.Run("When the window is the whole period", func(t *testing.T) {
 					t.Run("Then the fraction is exactly 1", func(t *testing.T) {
@@ -153,7 +152,7 @@ func TestFractionBoundaries(t *testing.T) {
 				t.Errorf("err = %v, want ErrBadPeriod", err)
 			}
 		})
-		t.Run("But a second basis on the same period is fine", func(t *testing.T) {
+		t.Run("When the basis is by second instead, then the fraction is one", func(t *testing.T) {
 			frac, err := sub.Fraction(sub.Start, sub.End, ProrateBySecond)
 			if err != nil {
 				t.Fatal(err)

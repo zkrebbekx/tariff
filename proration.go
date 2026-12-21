@@ -20,20 +20,6 @@ type Period struct {
 	End time.Time
 }
 
-func (p Period) validate() error {
-	if !p.End.After(p.Start) {
-		return fmt.Errorf("%w: end %s is not after start %s", ErrBadPeriod, p.End, p.Start)
-	}
-	return nil
-}
-
-// loc returns the period's frame of reference, the location its Start is
-// expressed in. [time.Time.Location] never returns nil (it reports UTC for the
-// zero value), so this is always a usable location.
-func (p Period) loc() *time.Location {
-	return p.Start.Location()
-}
-
 // Basis selects how [Period.Fraction] measures elapsed time. The zero value,
 // [ProrateBySecond], is the Stripe default and needs no configuration.
 type Basis uint8
@@ -118,6 +104,20 @@ func (p Period) Fraction(from, to time.Time, b Basis) (*big.Rat, error) {
 	default:
 		return nil, fmt.Errorf("%w: %d", ErrBadBasis, b)
 	}
+}
+
+func (p Period) validate() error {
+	if !p.End.After(p.Start) {
+		return fmt.Errorf("%w: end %s is not after start %s", ErrBadPeriod, p.End, p.Start)
+	}
+	return nil
+}
+
+// loc returns the period's frame of reference, the location its Start is
+// expressed in. [time.Time.Location] never returns nil (it reports UTC for the
+// zero value), so this is always a usable location.
+func (p Period) loc() *time.Location {
+	return p.Start.Location()
 }
 
 // Prorate returns amount scaled by frac, rounded once to the currency's minor
@@ -251,12 +251,9 @@ func NextBoundary(anchor, from time.Time, unit CycleUnit) time.Time {
 func NextCalendarBoundary(from time.Time, unit CycleUnit) time.Time {
 	loc := from.Location()
 	y, m, _ := from.Date()
-	var anchor time.Time
-	switch unit {
-	case Yearly:
+	anchor := time.Date(y, m, 1, 0, 0, 0, 0, loc) // Monthly
+	if unit == Yearly {
 		anchor = time.Date(y, time.January, 1, 0, 0, 0, 0, loc)
-	default:
-		anchor = time.Date(y, m, 1, 0, 0, 0, 0, loc)
 	}
 	return NextBoundary(anchor, from, unit)
 }
@@ -302,9 +299,9 @@ func addCycles(anchor time.Time, k int, unit CycleUnit) time.Time {
 }
 
 // daysInMonth returns the number of days in month m of year ny, leap years
-// included. Day 0 of the following month is the last day of month m.
+// included: the day before the first of the following month.
 func daysInMonth(ny int, m time.Month) int {
-	return time.Date(ny, m+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	return time.Date(ny, m+1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1).Day()
 }
 
 func floorDiv(a, b int) int {

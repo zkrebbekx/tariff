@@ -17,12 +17,23 @@ const maxBodyBytes = 1 << 20 // 1 MiB
 // writeJSON renders one response. Every body tariffd produces goes through
 // here, so the Content-Type and the encoding cannot drift between handlers.
 func writeJSON(w http.ResponseWriter, status int, body any) {
+	// The body is encoded before the status line is written, so a value that
+	// cannot be encoded becomes a 500 rather than a success with a broken
+	// body. A write error means a broken connection, which has no useful
+	// recovery.
+	buf, err := json.Marshal(body)
+	if err != nil {
+		status = http.StatusInternalServerError
+		buf = []byte(internalBody)
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	// Encoding a value built from our own DTOs cannot fail except for a broken
-	// connection, which has no useful recovery.
-	_ = json.NewEncoder(w).Encode(body)
+	_, _ = w.Write(append(buf, '\n'))
 }
+
+// internalBody is the encoded 500 body, the same bytes as an errorBody with
+// msgInternal and codeInternal.
+const internalBody = `{"error":"internal error","code":"internal"}`
 
 // decodeBody decodes a JSON request body strictly: the size is capped, unknown
 // fields are rejected, and trailing garbage is rejected. A rate sent as a JSON
@@ -33,10 +44,11 @@ func decodeBody(w http.ResponseWriter, r *http.Request, dst any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return &Error{Status: http.StatusRequestEntityTooLarge, Code: "body_too_large",
-				Message: fmt.Sprintf("request body exceeds %d bytes", maxErr.Limit)}
+		if maxErr, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return &Error{
+				Status: http.StatusRequestEntityTooLarge, Code: "body_too_large",
+				Message: fmt.Sprintf("request body exceeds %d bytes", maxErr.Limit),
+			}
 		}
 		return badRequest("invalid_body", "request body is not valid JSON for this endpoint: "+err.Error())
 	}
@@ -92,6 +104,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 // statusRecorder captures the response status for the request log.
 type statusRecorder struct {
 	http.ResponseWriter
+
 	status int
 }
 
@@ -121,8 +134,8 @@ func (s *Server) recovering(next http.Handler) http.Handler {
 				s.logger.Error("handler panic", "method", r.Method, "path", r.URL.Path, "panic", v)
 				if rec, ok := w.(*statusRecorder); !ok || rec.status == 0 {
 					writeJSON(w, http.StatusInternalServerError, errorBody{
-						Error: "internal error",
-						Code:  "internal",
+						Error: msgInternal,
+						Code:  codeInternal,
 					})
 				}
 			}
@@ -162,6 +175,7 @@ func (s *Server) logging(next http.Handler) http.Handler {
 // application/json Content-Type before writing, which is the discriminator.
 type muxErrorWriter struct {
 	http.ResponseWriter
+
 	wroteHeader bool
 	intercepted bool
 }
@@ -182,9 +196,7 @@ func (w *muxErrorWriter) WriteHeader(code int) {
 	if code == http.StatusMethodNotAllowed {
 		body = errorBody{Error: "method not allowed for this endpoint", Code: "method_not_allowed"}
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.ResponseWriter.WriteHeader(code)
-	_ = json.NewEncoder(w.ResponseWriter).Encode(body)
+	writeJSON(w.ResponseWriter, code, body)
 }
 
 func (w *muxErrorWriter) Write(b []byte) (int, error) {

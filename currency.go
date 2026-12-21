@@ -59,9 +59,10 @@ func (m RoundingMode) valid() bool {
 	switch m {
 	case RoundHalfUp, RoundHalfEven, RoundFloor, RoundCeil:
 		return true
-	default:
+	case RoundingUnspecified:
 		return false
 	}
+	return false
 }
 
 // Currency describes the money unit a charge is priced in: the number of
@@ -92,6 +93,31 @@ func JPY(r RoundingMode) Currency { return Currency{Code: "JPY", Decimals: 0, Ro
 // KWD returns the three-decimal Kuwaiti dinar with the given rounding mode.
 func KWD(r RoundingMode) Currency { return Currency{Code: "KWD", Decimals: 3, Rounding: r} }
 
+// Format renders a count of minor units as a plain decimal string with the
+// currency's number of fractional digits: Format(4150) is "41.50" for USD,
+// "4150" for JPY, and "4.150" for KWD. It is a display convenience and plays no
+// part in rating.
+func (c Currency) Format(minor int64) string {
+	neg := minor < 0
+	m := minor
+	if neg {
+		m = -m
+	}
+	var out string
+	if c.Decimals <= 0 {
+		out = strconv.FormatInt(m, 10)
+	} else {
+		scale := pow10(c.Decimals)
+		whole := m / scale
+		frac := m % scale
+		out = fmt.Sprintf("%d.%0*d", whole, c.Decimals, frac)
+	}
+	if neg {
+		return "-" + out
+	}
+	return out
+}
+
 func (c Currency) validate() error {
 	if c.Decimals < 0 || c.Decimals > maxDecimals {
 		return fmt.Errorf("%w: decimals %d out of range [0, %d]", ErrBadCurrency, c.Decimals, maxDecimals)
@@ -119,7 +145,7 @@ func (c Currency) round(exact *big.Rat) (int64, error) {
 
 	floor := new(big.Int)
 	rem := new(big.Int)
-	floor.DivMod(n, d, rem) // floor = floor(n/d); 0 <= rem < d
+	floor.DivMod(n, d, rem) // floor is n/d rounded down; rem is in [0, d)
 
 	var q *big.Int
 	switch c.Rounding {
@@ -141,7 +167,9 @@ func (c Currency) round(exact *big.Rat) (int64, error) {
 		default: // exactly 1/2
 			q = c.breakTie(n.Sign(), floor)
 		}
-	default:
+	case RoundingUnspecified:
+	}
+	if q == nil { // RoundingUnspecified, or a value outside the enum
 		return 0, fmt.Errorf("%w: rounding mode not set", ErrBadCurrency)
 	}
 
@@ -170,34 +198,9 @@ func (c Currency) breakTie(sign int, floor *big.Int) *big.Int {
 	return floor
 }
 
-// Format renders a count of minor units as a plain decimal string with the
-// currency's number of fractional digits: Format(4150) is "41.50" for USD,
-// "4150" for JPY, and "4.150" for KWD. It is a display convenience and plays no
-// part in rating.
-func (c Currency) Format(minor int64) string {
-	neg := minor < 0
-	m := minor
-	if neg {
-		m = -m
-	}
-	var out string
-	if c.Decimals <= 0 {
-		out = strconv.FormatInt(m, 10)
-	} else {
-		scale := pow10(c.Decimals)
-		whole := m / scale
-		frac := m % scale
-		out = fmt.Sprintf("%d.%0*d", whole, c.Decimals, frac)
-	}
-	if neg {
-		return "-" + out
-	}
-	return out
-}
-
 func pow10(n int) int64 {
 	p := int64(1)
-	for i := 0; i < n; i++ {
+	for range n {
 		p *= 10
 	}
 	return p

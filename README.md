@@ -48,7 +48,7 @@ than a hardcoded cent — `tariff` takes those three questions seriously.
   and commitments compose as explicit, ordered, labeled steps — tariff computes
   each order faithfully instead of guessing one.
 - **Typed errors**, matchable with `errors.Is`.
-- **Zero dependencies.** Go 1.23+.
+- **Zero dependencies.** Go 1.26+.
 
 ```go
 import "github.com/zkrebbekx/tariff"

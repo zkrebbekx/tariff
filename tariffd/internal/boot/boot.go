@@ -36,7 +36,8 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, onListen f
 		ErrorLog:     slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 
-	ln, err := net.Listen("tcp", cfg.Addr)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.Addr)
 	if err != nil {
 		return fmt.Errorf("listen on %s (check %s): %w", cfg.Addr, config.EnvAddr, err)
 	}
@@ -59,13 +60,15 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger, onListen f
 	go func() { errCh <- srv.Serve(ln) }()
 
 	select {
-	case err := <-errCh:
-		return fmt.Errorf("serve: %w", err)
+	case serveErr := <-errCh:
+		return fmt.Errorf("serve: %w", serveErr)
 	case <-ctx.Done():
 	}
 
 	logger.Info("shutting down", "drain_timeout", cfg.ShutdownTimeout.String())
-	drainCtx, cancelDrain := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	// ctx is cancelled by now; the drain keeps its values but not its
+	// cancellation.
+	drainCtx, cancelDrain := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 	defer cancelDrain()
 	if err := srv.Shutdown(drainCtx); err != nil {
 		_ = srv.Close()

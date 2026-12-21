@@ -1,0 +1,29 @@
+id: test-opens-with-given
+language: go
+severity: error
+message: Write the test as nested t.Run subtests named Given, When and Then.
+note: This module keeps stdlib-only tests. Every test function holds a t.Run("Given ...") subtest. TestMain is exempt.
+files:
+  - "**/*_test.go"
+rule:
+  kind: function_declaration
+  has:
+    field: name
+    regex: ^Test
+  not:
+    any:
+      - has:
+          field: name
+          regex: ^TestMain$
+      - has:
+          stopBy: end
+          kind: call_expression
+          all:
+            - has:
+                field: function
+                regex: ^t\.Run$
+            - has:
+                field: arguments
+                has:
+                  nthChild: 1
+                  regex: ^(fmt\.Sprintf\()?"(?i:given) 

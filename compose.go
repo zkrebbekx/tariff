@@ -45,7 +45,7 @@ type pendingDraw struct {
 // way to build an [Invoice]. Each step appends the labeled line(s) it applies
 // and moves the running total by exactly that amount.
 type Step interface {
-	apply(*Invoice) error
+	apply(inv *Invoice) error
 }
 
 // Compose folds the steps left to right over an empty invoice in the given
@@ -264,10 +264,7 @@ func (s drawStep) apply(inv *Invoice) error {
 			avail -= d.amount
 		}
 	}
-	draw := avail
-	if inv.Total < draw {
-		draw = inv.Total
-	}
+	draw := min(inv.Total, avail)
 	if draw <= 0 {
 		return nil
 	}

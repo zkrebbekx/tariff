@@ -1,0 +1,25 @@
+id: test-opens-with-given
+valid:
+  - |
+    func TestA(t *testing.T) {
+    	t.Run("Given x", func(t *testing.T) {})
+    }
+  - |
+    func TestB(t *testing.T) {
+    	t.Run("given x", func(t *testing.T) {})
+    }
+  - |
+    func TestMain(m *testing.M) {
+    	m.Run()
+    }
+invalid:
+  - |
+    func TestA(t *testing.T) {
+    	if 1 != 1 {
+    		t.Fatal("x")
+    	}
+    }
+  - |
+    func TestA(t *testing.T) {
+    	t.Run("adds", func(t *testing.T) {})
+    }

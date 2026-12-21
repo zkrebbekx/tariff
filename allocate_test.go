@@ -12,15 +12,15 @@ import (
 func TestAllocateInternalGuards(t *testing.T) {
 	t.Run("Given the internal allocate core", func(t *testing.T) {
 		t.Run("Then it rejects no parts and a negative weight", func(t *testing.T) {
-			if _, err := allocate(10, nil); !errors.Is(err, ErrBadAllocation) {
+			if _, err := largestRemainder(10, nil); !errors.Is(err, ErrBadAllocation) {
 				t.Errorf("no parts: err = %v", err)
 			}
-			if _, err := allocate(10, []*big.Int{big.NewInt(-1)}); !errors.Is(err, ErrBadAllocation) {
+			if _, err := largestRemainder(10, []*big.Int{big.NewInt(-1)}); !errors.Is(err, ErrBadAllocation) {
 				t.Errorf("negative weight: err = %v", err)
 			}
 		})
 		t.Run("Then a negative total is now allowed, not an error", func(t *testing.T) {
-			if _, err := allocate(-1, []*big.Int{big.NewInt(1)}); err != nil {
+			if _, err := largestRemainder(-1, []*big.Int{big.NewInt(1)}); err != nil {
 				t.Errorf("negative total: err = %v, want nil", err)
 			}
 		})

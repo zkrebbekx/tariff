@@ -21,13 +21,25 @@ import (
 // cannot drift apart.
 const (
 	EnvAddr            = "TARIFFD_ADDR"
-	EnvTokens          = "TARIFFD_TOKENS"
+	EnvTokens          = "TARIFFD_TOKENS" //nolint:gosec // G101: the name of a variable, not a credential.
 	EnvLogLevel        = "TARIFFD_LOG_LEVEL"
 	EnvReadTimeout     = "TARIFFD_READ_TIMEOUT"
 	EnvWriteTimeout    = "TARIFFD_WRITE_TIMEOUT"
 	EnvIdleTimeout     = "TARIFFD_IDLE_TIMEOUT"
 	EnvShutdownTimeout = "TARIFFD_SHUTDOWN_TIMEOUT"
 )
+
+// Error reports a configuration value that is not valid. Its message names
+// the variable and gives an example of a value that works.
+type Error struct {
+	msg string
+}
+
+func (e *Error) Error() string { return e.msg }
+
+func invalidf(format string, args ...any) error {
+	return &Error{msg: fmt.Sprintf(format, args...)}
+}
 
 // Config is everything tariffd needs to run.
 type Config struct {
@@ -77,7 +89,7 @@ func Load(getenv func(string) string) (Config, error) {
 	case "error":
 		cfg.LogLevel = slog.LevelError
 	default:
-		return Config{}, fmt.Errorf("%s must be one of debug, info, warn, error; got %q", EnvLogLevel, v)
+		return Config{}, invalidf("%s must be one of debug, info, warn, error; got %q", EnvLogLevel, v)
 	}
 
 	for _, d := range []struct {
@@ -95,10 +107,10 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		parsed, err := time.ParseDuration(v)
 		if err != nil {
-			return Config{}, fmt.Errorf("%s must be a Go duration such as \"15s\", got %q", d.env, v)
+			return Config{}, invalidf("%s must be a Go duration such as \"15s\", got %q", d.env, v)
 		}
 		if parsed <= 0 {
-			return Config{}, fmt.Errorf("%s must be positive, got %q", d.env, v)
+			return Config{}, invalidf("%s must be positive, got %q", d.env, v)
 		}
 		*d.dst = parsed
 	}
