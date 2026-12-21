@@ -32,6 +32,22 @@ import (
 	"github.com/zkrebbekx/tariff"
 )
 
+// The step types a compose request names.
+const (
+	stepCharge     = "charge"
+	stepPercentOff = "percent_off"
+	stepAmountOff  = "amount_off"
+	stepMinimum    = "minimum"
+	stepCredit     = "credit"
+	stepCommitment = "commitment"
+)
+
+// roundHalfUp is the wire name of tariff.RoundHalfUp.
+const roundHalfUp = "half_up"
+
+// codeInvalid is the code of a malformed argument.
+const codeInvalid = "invalid_argument"
+
 func main() {
 	obj := map[string]any{}
 	register(obj, "rate", handleRate)
@@ -59,7 +75,7 @@ func register(obj map[string]any, name string, fn func([]byte) (any, error)) {
 	obj[name] = js.FuncOf(func(_ js.Value, args []js.Value) (result any) {
 		defer func() {
 			if r := recover(); r != nil {
-				result = toJS(map[string]any{"error": fmt.Sprintf("panic: %v", r), "code": "panic"})
+				result = toJS(errorBody{Code: "panic", Error: fmt.Sprintf("panic: %v", r)})
 			}
 		}()
 		out, err := fn(input(args))
@@ -78,14 +94,14 @@ func input(args []js.Value) []byte {
 		return []byte("{}")
 	}
 	a := args[0]
-	switch a.Type() {
-	case js.TypeString:
+	t := a.Type()
+	if t == js.TypeString {
 		return []byte(a.String())
-	case js.TypeUndefined, js.TypeNull:
-		return []byte("{}")
-	default:
-		return []byte(js.Global().Get("JSON").Call("stringify", a).String())
 	}
+	if t == js.TypeUndefined || t == js.TypeNull {
+		return []byte("{}")
+	}
+	return []byte(js.Global().Get("JSON").Call("stringify", a).String())
 }
 
 // toJS marshals a Go value and parses it back into a native JS object so the
@@ -93,35 +109,41 @@ func input(args []js.Value) []byte {
 func toJS(v any) js.Value {
 	b, err := json.Marshal(v)
 	if err != nil {
-		b, _ = json.Marshal(map[string]any{"error": err.Error(), "code": "marshal"})
+		return js.ValueOf(map[string]any{"code": "marshal", "error": err.Error()})
 	}
 	return js.Global().Get("JSON").Call("parse", string(b))
 }
 
 // --- error contract ---------------------------------------------------------
 
-// errObj renders an error as the page's {error, code} shape.
-func errObj(err error) map[string]any {
-	return map[string]any{"error": err.Error(), "code": errCode(err)}
+// errorBody is the page's {error, code} shape. The fields are in the order a
+// map would encode them, so the bytes match the earlier map form.
+type errorBody struct {
+	Code  string `json:"code"`
+	Error string `json:"error"`
 }
 
-// argErr is a bridge-minted validation error (a malformed rate string, an
+// errObj renders an error as the page's {error, code} shape.
+func errObj(err error) errorBody {
+	return errorBody{Code: errCode(err), Error: err.Error()}
+}
+
+// argError is a bridge-minted validation error (a malformed rate string, an
 // unknown enum) distinct from a library sentinel. It carries a stable code.
-type argErr struct {
+type argError struct {
 	code string
 	msg  string
 }
 
-func (e *argErr) Error() string { return e.msg }
+func (e *argError) Error() string { return e.msg }
 
-func badArg(code, msg string) error { return &argErr{code: code, msg: msg} }
+func badArg(code, msg string) error { return &argError{code: code, msg: msg} }
 
-// errCode maps an error to a stable string code: a bridge argErr keeps its own
+// errCode maps an error to a stable string code: a bridge argError keeps its own
 // code, and every tariff sentinel is mirrored onto its name (the same taxonomy
 // tariffd uses over HTTP). An unrecognised error is "error".
 func errCode(err error) string {
-	var a *argErr
-	if errors.As(err, &a) {
+	if a, ok := errors.AsType[*argError](err); ok {
 		return a.code
 	}
 	switch {
@@ -181,16 +203,13 @@ const maxRateLen = 64
 // decimal places does not exist; anything beyond that is abuse, not a rate.
 const maxRateExp = 1000
 
-// ratString parses a decimal-or-fraction rate string into an exact *big.Rat.
-// An empty string yields a nil rate with no error: some rate fields are
-// optional, and letting the nil reach the library surfaces the precise
-// sentinel (ErrNoRate) rather than a guessed one here.
+// ratString parses s, a non-empty decimal-or-fraction rate string, into an
+// exact *big.Rat. The callers skip an empty s: some rate fields are optional,
+// and letting the nil reach the library surfaces the precise sentinel
+// (ErrNoRate) rather than a guessed one here.
 func ratString(field, s string) (*big.Rat, error) {
-	if s == "" {
-		return nil, nil
-	}
 	bad := func() (*big.Rat, error) {
-		return nil, badArg("invalid_argument", fmt.Sprintf(
+		return nil, badArg(codeInvalid, fmt.Sprintf(
 			"%s must be an exact rate as a string — a decimal like \"0.0006\" or a fraction like \"6/10000\" — got %q",
 			field, s))
 	}
@@ -225,7 +244,7 @@ type currencyDTO struct {
 
 func (c currencyDTO) toCurrency() (tariff.Currency, error) {
 	if c.Decimals == nil {
-		return tariff.Currency{}, badArg("invalid_argument",
+		return tariff.Currency{}, badArg(codeInvalid,
 			"currency.decimals is required (2 for cents, 0 for JPY, 3 for KWD)")
 	}
 	rounding, err := parseRounding(c.Rounding)
@@ -239,7 +258,7 @@ func parseRounding(s string) (tariff.RoundingMode, error) {
 	switch s {
 	case "":
 		return tariff.RoundingUnspecified, nil
-	case "half_up":
+	case roundHalfUp:
 		return tariff.RoundHalfUp, nil
 	case "half_even":
 		return tariff.RoundHalfEven, nil
@@ -248,7 +267,7 @@ func parseRounding(s string) (tariff.RoundingMode, error) {
 	case "ceil":
 		return tariff.RoundCeil, nil
 	default:
-		return 0, badArg("invalid_argument", fmt.Sprintf(
+		return 0, badArg(codeInvalid, fmt.Sprintf(
 			"currency.rounding must be one of half_up, half_even, floor, ceil; got %q", s))
 	}
 }
@@ -266,7 +285,7 @@ func parseModel(s string) (tariff.Model, error) {
 	case "stairstep":
 		return tariff.Stairstep, nil
 	default:
-		return 0, badArg("invalid_argument", fmt.Sprintf(
+		return 0, badArg(codeInvalid, fmt.Sprintf(
 			"model must be one of per_unit, graduated, volume, package, stairstep; got %q", s))
 	}
 }
@@ -298,15 +317,21 @@ func (spec chargeSpec) toCharge() (tariff.Charge, error) {
 	if err != nil {
 		return tariff.Charge{}, err
 	}
-	unitRate, err := ratString("unitRate", spec.UnitRate)
-	if err != nil {
-		return tariff.Charge{}, err
+	var unitRate *big.Rat
+	if spec.UnitRate != "" {
+		unitRate, err = ratString("unitRate", spec.UnitRate)
+		if err != nil {
+			return tariff.Charge{}, err
+		}
 	}
 	tiers := make([]tariff.Tier, 0, len(spec.Tiers))
 	for i, t := range spec.Tiers {
-		rate, err := ratString(fmt.Sprintf("tiers[%d].unitRate", i), t.UnitRate)
-		if err != nil {
-			return tariff.Charge{}, err
+		var rate *big.Rat
+		if t.UnitRate != "" {
+			rate, err = ratString(fmt.Sprintf("tiers[%d].unitRate", i), t.UnitRate)
+			if err != nil {
+				return tariff.Charge{}, err
+			}
 		}
 		tiers = append(tiers, tariff.Tier{
 			UpTo:     t.UpTo,
@@ -365,6 +390,7 @@ func toLineDTOs(cur tariff.Currency, lines []tariff.Line) []lineDTO {
 
 type rateRequest struct {
 	chargeSpec
+
 	Quantity int64 `json:"quantity"`
 }
 
@@ -421,7 +447,7 @@ func parseBasis(s string) (tariff.Basis, error) {
 	case "day":
 		return tariff.ProrateByDay, nil
 	default:
-		return 0, badArg("invalid_argument", fmt.Sprintf("basis must be \"second\" or \"day\", got %q", s))
+		return 0, badArg(codeInvalid, fmt.Sprintf("basis must be \"second\" or \"day\", got %q", s))
 	}
 }
 
@@ -432,7 +458,7 @@ func parseTime(field, value string) (time.Time, error) {
 	if t, err := time.Parse("2006-01-02", value); err == nil {
 		return t.UTC(), nil
 	}
-	return time.Time{}, badArg("invalid_argument", fmt.Sprintf(
+	return time.Time{}, badArg(codeInvalid, fmt.Sprintf(
 		"%s must be an RFC 3339 timestamp such as 2026-01-01T00:00:00Z, got %q", field, value))
 }
 
@@ -555,7 +581,7 @@ func parseUnit(s string) (tariff.CycleUnit, error) {
 	case "yearly":
 		return tariff.Yearly, nil
 	default:
-		return 0, badArg("invalid_argument", fmt.Sprintf("unit must be \"monthly\" or \"yearly\", got %q", s))
+		return 0, badArg(codeInvalid, fmt.Sprintf("unit must be \"monthly\" or \"yearly\", got %q", s))
 	}
 }
 
@@ -588,7 +614,7 @@ func handleBoundary(in []byte) (any, error) {
 		next = tariff.NextCalendarBoundary(from, unit)
 	} else {
 		if req.Anchor == "" {
-			return nil, badArg("invalid_argument",
+			return nil, badArg(codeInvalid,
 				"anchor is required for an anniversary cycle; set calendar:true for a calendar-aligned one")
 		}
 		anchor, err := parseTime("anchor", req.Anchor)
@@ -648,9 +674,9 @@ func parseSteps(dtos []composeStepDTO) ([]parsedStep, error) {
 	for i, d := range dtos {
 		p := parsedStep{kind: d.Type, label: d.Label}
 		switch d.Type {
-		case "charge":
+		case stepCharge:
 			if d.Charge == nil {
-				return nil, badArg("invalid_argument", fmt.Sprintf("steps[%d]: a charge step requires a \"charge\" object", i))
+				return nil, badArg(codeInvalid, fmt.Sprintf("steps[%d]: a charge step requires a \"charge\" object", i))
 			}
 			charge, err := d.Charge.toCharge()
 			if err != nil {
@@ -658,18 +684,20 @@ func parseSteps(dtos []composeStepDTO) ([]parsedStep, error) {
 			}
 			p.charge = charge
 			p.qty = d.Quantity
-		case "percent_off":
-			pct, err := ratString(fmt.Sprintf("steps[%d].pct", i), d.Pct)
-			if err != nil {
-				return nil, err
+		case stepPercentOff:
+			if d.Pct != "" {
+				pct, err := ratString(fmt.Sprintf("steps[%d].pct", i), d.Pct)
+				if err != nil {
+					return nil, err
+				}
+				p.pct = pct
 			}
-			p.pct = pct
-		case "amount_off", "minimum":
+		case stepAmountOff, stepMinimum:
 			p.minor = d.Minor
-		case "credit", "commitment":
+		case stepCredit, stepCommitment:
 			p.balance = d.Balance
 		default:
-			return nil, badArg("invalid_argument", fmt.Sprintf(
+			return nil, badArg(codeInvalid, fmt.Sprintf(
 				"steps[%d].type must be one of charge, percent_off, amount_off, minimum, credit, commitment; got %q",
 				i, d.Type))
 		}
@@ -682,24 +710,25 @@ func parseSteps(dtos []composeStepDTO) ([]parsedStep, error) {
 // balance pointer for credit and commitment steps (nil for the rest) so the
 // caller can read the post-draw balance after Compose mutates it. Each call
 // allocates fresh balances, so a prefix run never disturbs another's draws.
-func buildSteps(parsed []parsedStep) ([]tariff.Step, []*int64) {
-	steps := make([]tariff.Step, len(parsed))
-	balances := make([]*int64, len(parsed))
-	for i, p := range parsed {
+func buildSteps(parsed []parsedStep) (steps []tariff.Step, balances []*int64) {
+	steps = make([]tariff.Step, len(parsed))
+	balances = make([]*int64, len(parsed))
+	for i := range parsed {
+		p := &parsed[i]
 		switch p.kind {
-		case "charge":
+		case stepCharge:
 			steps[i] = tariff.Charged(p.charge, p.qty)
-		case "percent_off":
+		case stepPercentOff:
 			steps[i] = tariff.PercentOff(p.pct, p.label)
-		case "amount_off":
+		case stepAmountOff:
 			steps[i] = tariff.AmountOff(p.minor, p.label)
-		case "minimum":
+		case stepMinimum:
 			steps[i] = tariff.MinimumCharge(p.minor, p.label)
-		case "credit":
+		case stepCredit:
 			b := p.balance
 			balances[i] = &b
 			steps[i] = tariff.DrawCredit(&b, p.label)
-		case "commitment":
+		case stepCommitment:
 			b := p.balance
 			balances[i] = &b
 			steps[i] = tariff.DrawCommitment(&b, p.label)
@@ -753,7 +782,7 @@ func handleCompose(in []byte) (any, error) {
 		return nil, err
 	}
 	if len(req.Steps) > maxComposeSteps {
-		return nil, badArg("invalid_argument", fmt.Sprintf(
+		return nil, badArg(codeInvalid, fmt.Sprintf(
 			"a composition may have at most %d steps; got %d", maxComposeSteps, len(req.Steps)))
 	}
 	cur, err := req.Currency.toCurrency()
@@ -782,7 +811,8 @@ func handleCompose(in []byte) (any, error) {
 		Steps:             make([]composeStepEffectDTO, 0, len(parsed)),
 	}
 	var running int64
-	for i, p := range parsed {
+	for i := range parsed {
+		p := &parsed[i]
 		running += effects[i]
 		sd := composeStepEffectDTO{
 			Type:             p.kind,

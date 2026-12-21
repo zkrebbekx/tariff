@@ -28,40 +28,71 @@ type Tier struct {
 	FlatRate int64
 }
 
-// validateTiers checks that a tier schedule is well formed. needUnitRate
-// requires every tier to carry a non-negative UnitRate (graduated, volume);
-// needFlat requires every tier's FlatRate to be non-negative (stairstep).
-func validateTiers(tiers []Tier, needUnitRate, needFlat bool) error {
+// tierRate names the rate a tier schedule's model reads from each tier.
+type tierRate int
+
+const (
+	// unitRated models (graduated, volume) read each tier's UnitRate.
+	unitRated tierRate = iota
+	// flatRated models (stairstep) read each tier's FlatRate.
+	flatRated
+)
+
+// validateTiers checks that a tier schedule is well formed, and that each
+// tier carries the rate kind names: a non-negative UnitRate for unitRated, or
+// a non-negative FlatRate for flatRated.
+func validateTiers(tiers []Tier, kind tierRate) error {
 	if len(tiers) == 0 {
 		return ErrEmptyTiers
 	}
-	last := len(tiers) - 1
-	for i, t := range tiers {
-		isFinal := i == last
-		if t.Last != isFinal {
-			if t.Last {
-				return fmt.Errorf("%w: tier %d is unbounded but not last", ErrTierOrder, i)
-			}
-			return fmt.Errorf("%w: final tier %d must be unbounded (set Last)", ErrTierOrder, i)
+	for i := range tiers {
+		err := checkBound(tiers, i)
+		if err != nil {
+			return err
 		}
-		if !t.Last {
-			if t.UpTo <= 0 {
-				return fmt.Errorf("%w: tier %d upper bound %d must be positive", ErrTierOrder, i, t.UpTo)
-			}
-			if i > 0 && t.UpTo <= tiers[i-1].UpTo {
-				return fmt.Errorf("%w: tier %d upper bound %d does not exceed previous %d",
-					ErrTierOrder, i, t.UpTo, tiers[i-1].UpTo)
-			}
+		err = checkRate(&tiers[i], i, kind)
+		if err != nil {
+			return err
 		}
-		if needUnitRate {
-			if t.UnitRate == nil {
-				return fmt.Errorf("%w: tier %d has no unit rate", ErrNoRate, i)
-			}
-			if t.UnitRate.Sign() < 0 {
-				return fmt.Errorf("%w: tier %d unit rate is negative", ErrNoRate, i)
-			}
+	}
+	return nil
+}
+
+// checkBound checks tier i's bound: only the final tier is unbounded, and each
+// bounded tier's UpTo is positive and above the previous tier's.
+func checkBound(tiers []Tier, i int) error {
+	t := &tiers[i]
+	if t.Last != (i == len(tiers)-1) {
+		if t.Last {
+			return fmt.Errorf("%w: tier %d is unbounded but not last", ErrTierOrder, i)
 		}
-		if needFlat && t.FlatRate < 0 {
+		return fmt.Errorf("%w: final tier %d must be unbounded (set Last)", ErrTierOrder, i)
+	}
+	if t.Last {
+		return nil
+	}
+	if t.UpTo <= 0 {
+		return fmt.Errorf("%w: tier %d upper bound %d must be positive", ErrTierOrder, i, t.UpTo)
+	}
+	if i > 0 && t.UpTo <= tiers[i-1].UpTo {
+		return fmt.Errorf("%w: tier %d upper bound %d does not exceed previous %d",
+			ErrTierOrder, i, t.UpTo, tiers[i-1].UpTo)
+	}
+	return nil
+}
+
+// checkRate checks that tier i carries the rate kind names.
+func checkRate(t *Tier, i int, kind tierRate) error {
+	switch kind {
+	case unitRated:
+		if t.UnitRate == nil {
+			return fmt.Errorf("%w: tier %d has no unit rate", ErrNoRate, i)
+		}
+		if t.UnitRate.Sign() < 0 {
+			return fmt.Errorf("%w: tier %d unit rate is negative", ErrNoRate, i)
+		}
+	case flatRated:
+		if t.FlatRate < 0 {
 			return fmt.Errorf("%w: tier %d flat rate %d is negative", ErrNoRate, i, t.FlatRate)
 		}
 	}

@@ -1,0 +1,15 @@
+id: t-run-given-when-then
+valid:
+  - |
+    func f(t *testing.T) { t.Run("When x", nil) }
+  - |
+    func f(t *testing.T) { t.Run(fmt.Sprintf("Then %d", 1), nil) }
+  - |
+    func f(t *testing.T) { t.Run(tc.name, nil) }
+  - |
+    func f(b *testing.B) { b.Run("1k", nil) }
+invalid:
+  - |
+    func f(t *testing.T) { t.Run("adds two", nil) }
+  - |
+    func f(t *testing.T) { t.Run(fmt.Sprintf("case %d", 1), nil) }

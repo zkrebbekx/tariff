@@ -190,7 +190,7 @@ func (c Charge) ratePerUnit(quantity int64) (Result, error) {
 }
 
 func (c Charge) rateGraduated(quantity int64) (Result, error) {
-	if err := validateTiers(c.Tiers, true, false); err != nil {
+	if err := validateTiers(c.Tiers, unitRated); err != nil {
 		return Result{}, err
 	}
 	q := c.chargeable(quantity)
@@ -240,7 +240,7 @@ func (c Charge) rateGraduated(quantity int64) (Result, error) {
 }
 
 func (c Charge) rateVolume(quantity int64) (Result, error) {
-	if err := validateTiers(c.Tiers, true, false); err != nil {
+	if err := validateTiers(c.Tiers, unitRated); err != nil {
 		return Result{}, err
 	}
 	q := c.chargeable(quantity)
@@ -286,7 +286,7 @@ func (c Charge) ratePackage(quantity int64) (Result, error) {
 }
 
 func (c Charge) rateStairstep(quantity int64) (Result, error) {
-	if err := validateTiers(c.Tiers, false, true); err != nil {
+	if err := validateTiers(c.Tiers, flatRated); err != nil {
 		return Result{}, err
 	}
 	q := c.chargeable(quantity)

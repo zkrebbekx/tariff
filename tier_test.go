@@ -9,63 +9,62 @@ import (
 func TestValidateTiers(t *testing.T) {
 	t.Run("Given assorted tier schedules", func(t *testing.T) {
 		cases := []struct {
-			name         string
-			tiers        []Tier
-			needUnitRate bool
-			needFlat     bool
-			want         error // nil means valid
+			name  string
+			tiers []Tier
+			kind  tierRate
+			want  error // nil means valid
 		}{
 			{
-				name: "well-formed graduated schedule", needUnitRate: true,
+				name: "well-formed graduated schedule", kind: unitRated,
 				tiers: []Tier{{UpTo: 5, UnitRate: rat(7, 1)}, {Last: true, UnitRate: rat(6, 1)}},
 			},
 			{
-				name: "single unbounded tier", needUnitRate: true,
+				name: "single unbounded tier", kind: unitRated,
 				tiers: []Tier{{Last: true, UnitRate: rat(6, 1)}},
 			},
 			{
-				name: "empty schedule", needUnitRate: true, want: ErrEmptyTiers,
+				name: "empty schedule", kind: unitRated, want: ErrEmptyTiers,
 			},
 			{
-				name: "non-final tier marked unbounded", needUnitRate: true, want: ErrTierOrder,
+				name: "non-final tier marked unbounded", kind: unitRated, want: ErrTierOrder,
 				tiers: []Tier{{Last: true, UnitRate: rat(1, 1)}, {Last: true, UnitRate: rat(1, 1)}},
 			},
 			{
-				name: "final tier not marked unbounded", needUnitRate: true, want: ErrTierOrder,
+				name: "final tier not marked unbounded", kind: unitRated, want: ErrTierOrder,
 				tiers: []Tier{{UpTo: 5, UnitRate: rat(1, 1)}, {UpTo: 10, UnitRate: rat(1, 1)}},
 			},
 			{
-				name: "non-positive upper bound", needUnitRate: true, want: ErrTierOrder,
+				name: "non-positive upper bound", kind: unitRated, want: ErrTierOrder,
 				tiers: []Tier{{UpTo: 0, UnitRate: rat(1, 1)}, {Last: true, UnitRate: rat(1, 1)}},
 			},
 			{
-				name: "bounds not strictly increasing (overlap)", needUnitRate: true, want: ErrTierOrder,
+				name: "bounds not strictly increasing (overlap)", kind: unitRated, want: ErrTierOrder,
 				tiers: []Tier{{UpTo: 10, UnitRate: rat(1, 1)}, {UpTo: 10, UnitRate: rat(1, 1)}, {Last: true, UnitRate: rat(1, 1)}},
 			},
 			{
-				name: "bounds out of order", needUnitRate: true, want: ErrTierOrder,
+				name: "bounds out of order", kind: unitRated, want: ErrTierOrder,
 				tiers: []Tier{{UpTo: 10, UnitRate: rat(1, 1)}, {UpTo: 5, UnitRate: rat(1, 1)}, {Last: true, UnitRate: rat(1, 1)}},
 			},
 			{
-				name: "missing unit rate", needUnitRate: true, want: ErrNoRate,
+				name: "missing unit rate", kind: unitRated, want: ErrNoRate,
 				tiers: []Tier{{Last: true}},
 			},
 			{
-				name: "negative unit rate", needUnitRate: true, want: ErrNoRate,
+				name: "negative unit rate", kind: unitRated, want: ErrNoRate,
 				tiers: []Tier{{Last: true, UnitRate: rat(-1, 1)}},
 			},
 			{
-				name: "negative flat rate", needFlat: true, want: ErrNoRate,
+				name: "negative flat rate", kind: flatRated, want: ErrNoRate,
 				tiers: []Tier{{Last: true, FlatRate: -1}},
 			},
 			{
-				name: "valid stairstep flat schedule", needFlat: true,
+				name: "valid stairstep flat schedule", kind: flatRated,
 				tiers: []Tier{{UpTo: 10, FlatRate: 100}, {Last: true, FlatRate: 200}},
 			},
 		}
 		for _, tc := range cases {
 			t.Run("When validating a "+tc.name, func(t *testing.T) {
-				err := validateTiers(tc.tiers, tc.needUnitRate, tc.needFlat)
+				err := validateTiers(tc.tiers, tc.kind)
 				if tc.want == nil {
 					if err != nil {
 						t.Errorf("unexpected error: %v", err)

@@ -5,11 +5,6 @@ import (
 	"testing"
 )
 
-var (
-	benchResult Result
-	benchShares []int64
-)
-
 // manyTiers builds a graduated schedule of n bands, each 100 units wide, with a
 // gently varying rate, plus an unbounded final band.
 func manyTiers(n int) []Tier {
@@ -27,44 +22,39 @@ func manyTiers(n int) []Tier {
 func BenchmarkGraduatedManyTiers(b *testing.B) {
 	c := Charge{Model: Graduated, Currency: USD(RoundHalfUp), Tiers: manyTiers(100)}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchResult, _ = c.Rate(9950) // spans nearly all bands
+	for b.Loop() {
+		_, _ = c.Rate(9950) // spans nearly all bands
 	}
 }
 
 func BenchmarkVolume(b *testing.B) {
 	c := Charge{Model: Volume, Currency: USD(RoundHalfUp), Tiers: manyTiers(100)}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchResult, _ = c.Rate(9950)
+	for b.Loop() {
+		_, _ = c.Rate(9950)
 	}
 }
 
 func BenchmarkPerUnit(b *testing.B) {
 	c := Charge{Model: PerUnit, Currency: USD(RoundHalfUp), UnitRate: big.NewRat(6, 10000)}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchResult, _ = c.Rate(65000)
+	for b.Loop() {
+		_, _ = c.Rate(65000)
 	}
 }
 
 func BenchmarkPackage(b *testing.B) {
 	c := Charge{Model: Package, Currency: USD(RoundHalfUp), PackageSize: 100, PackagePrice: 500, FreeAllowance: 100}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchResult, _ = c.Rate(1_000_001)
+	for b.Loop() {
+		_, _ = c.Rate(1_000_001)
 	}
 }
 
 func BenchmarkAllocate(b *testing.B) {
 	ratios := []int64{105, 205, 305, 55, 990, 12}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchShares, _ = Allocate(100000, ratios)
+	for b.Loop() {
+		_, _ = Allocate(100000, ratios)
 	}
 }

@@ -3,7 +3,7 @@ package tariff
 import (
 	"fmt"
 	"math/big"
-	"sort"
+	"slices"
 )
 
 // Allocate splits a total across len(ratios) parts in proportion to the given
@@ -42,15 +42,15 @@ func Allocate(total int64, ratios []int64) ([]int64, error) {
 		}
 		weights[i] = big.NewInt(r)
 	}
-	return allocate(total, weights)
+	return largestRemainder(total, weights)
 }
 
-// allocate is the shared core: a largest-remainder split of total across
+// largestRemainder is the shared core: a largest-remainder split of total across
 // non-negative big.Int weights. It underpins both the public [Allocate] and the
 // rational-weighted reconciliation in allocateRat. The total may be negative —
 // it is split on its magnitude and the sign is carried back onto every share —
 // so a proration credit divides across lines exactly.
-func allocate(total int64, weights []*big.Int) ([]int64, error) {
+func largestRemainder(total int64, weights []*big.Int) ([]int64, error) {
 	n := len(weights)
 	if n == 0 {
 		return nil, fmt.Errorf("%w: no parts", ErrBadAllocation)
@@ -107,12 +107,12 @@ func allocate(total int64, weights []*big.Int) ([]int64, error) {
 	for i := range order {
 		order[i] = i
 	}
-	sort.SliceStable(order, func(a, b int) bool {
-		return rem[order[a]].Cmp(rem[order[b]]) > 0
+	slices.SortStableFunc(order, func(x, y int) int {
+		return rem[y].Cmp(rem[x]) // descending remainder
 	})
 	leftover := new(big.Int).Sub(absTotal, allocated).Int64() // in [0, n)
 	one := big.NewInt(1)
-	for k := int64(0); k < leftover; k++ {
+	for k := range leftover {
 		out[order[k]].Add(out[order[k]], one)
 	}
 
@@ -141,5 +141,5 @@ func allocateRat(total int64, weights []*big.Rat) ([]int64, error) {
 		scaled.Div(scaled, w.Denom())
 		ints[i] = scaled
 	}
-	return allocate(total, ints)
+	return largestRemainder(total, ints)
 }

@@ -100,11 +100,15 @@ func parseSteps(dtos []composeStepDTO) ([]parsedStep, error) {
 			p.charge = charge
 			p.qty = d.Quantity
 		case "percent_off":
-			pct, err := ratString(fmt.Sprintf("steps[%d].pct", i), d.Pct)
-			if err != nil {
-				return nil, err
+			// An absent pct stays nil, and tariff reports it as
+			// ErrBadDiscount.
+			if d.Pct != "" {
+				pct, err := ratString(fmt.Sprintf("steps[%d].pct", i), d.Pct)
+				if err != nil {
+					return nil, err
+				}
+				p.pct = pct
 			}
-			p.pct = pct
 		case "amount_off", "minimum":
 			p.minor = d.Minor
 		case "credit", "commitment":
@@ -123,10 +127,11 @@ func parseSteps(dtos []composeStepDTO) ([]parsedStep, error) {
 // a balance pointer for credit and commitment steps (nil for the rest) so the
 // caller can read the post-draw balance after Compose mutates it. Each call
 // allocates fresh balances, so a prefix run never disturbs another's draws.
-func buildSteps(parsed []parsedStep) ([]tariff.Step, []*int64) {
-	steps := make([]tariff.Step, len(parsed))
-	balances := make([]*int64, len(parsed))
-	for i, p := range parsed {
+func buildSteps(parsed []parsedStep) (steps []tariff.Step, balances []*int64) {
+	steps = make([]tariff.Step, len(parsed))
+	balances = make([]*int64, len(parsed))
+	for i := range parsed {
+		p := &parsed[i]
 		switch p.kind {
 		case "charge":
 			steps[i] = tariff.Charged(p.charge, p.qty)
@@ -218,7 +223,8 @@ func (s *Server) handleCompose(w http.ResponseWriter, r *http.Request) {
 		Lines:             toLineDTOs(cur, inv.Lines),
 		Steps:             make([]composeStepEffectDTO, 0, len(parsed)),
 	}
-	for i, p := range parsed {
+	for i := range parsed {
+		p := &parsed[i]
 		sd := composeStepEffectDTO{
 			Type:            p.kind,
 			Label:           p.label,

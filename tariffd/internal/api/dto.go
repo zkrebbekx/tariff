@@ -47,10 +47,9 @@ const maxRateLen = 64
 // exist; anything beyond that is an attack, not a rate.
 const maxRateExp = 1000
 
+// ratString parses s, a non-empty exact rate, for the request field field. The
+// callers skip an empty s, so an absent rate stays nil.
 func ratString(field, s string) (*big.Rat, error) {
-	if s == "" {
-		return nil, nil
-	}
 	bad := func() (*big.Rat, error) {
 		return nil, badRequest("invalid_argument", fmt.Sprintf(
 			"%s must be an exact rate as a string — a decimal like \"0.0006\" or a fraction like \"6/10000\" — got %q",
@@ -185,15 +184,22 @@ func (spec chargeSpec) toCharge() (tariff.Charge, error) {
 	if err != nil {
 		return tariff.Charge{}, err
 	}
-	unitRate, err := ratString("unitRate", spec.UnitRate)
-	if err != nil {
-		return tariff.Charge{}, err
+	// An absent rate stays nil, and tariff reports it as ErrNoRate.
+	var unitRate *big.Rat
+	if spec.UnitRate != "" {
+		unitRate, err = ratString("unitRate", spec.UnitRate)
+		if err != nil {
+			return tariff.Charge{}, err
+		}
 	}
 	tiers := make([]tariff.Tier, 0, len(spec.Tiers))
 	for i, t := range spec.Tiers {
-		rate, err := ratString(fmt.Sprintf("tiers[%d].unitRate", i), t.UnitRate)
-		if err != nil {
-			return tariff.Charge{}, err
+		var rate *big.Rat
+		if t.UnitRate != "" {
+			rate, err = ratString(fmt.Sprintf("tiers[%d].unitRate", i), t.UnitRate)
+			if err != nil {
+				return tariff.Charge{}, err
+			}
 		}
 		tiers = append(tiers, tariff.Tier{
 			UpTo:     t.UpTo,

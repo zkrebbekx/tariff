@@ -8,6 +8,7 @@ import "net/http"
 // tiers, ..., quantity} — exactly as documented.
 type rateRequest struct {
 	chargeSpec
+
 	Quantity int64 `json:"quantity"`
 }
 
